@@ -113,7 +113,7 @@ def test_main_writes_prices_json(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "http_fetch", lambda url: html(PAGES[url]))
     assert build.main(["--out", str(tmp_path)]) == 0
     doc = json.loads((tmp_path / "prices.json").read_text())
-    assert doc["version"] == 1 and len(doc["areas"]) == 8 and doc["errors"] == []
+    assert doc["version"] == 2 and len(doc["areas"]) == 8 and doc["errors"] == []
     assert (tmp_path / "prices.json").stat().st_size < 20_000, "small enough for phones"
 
 

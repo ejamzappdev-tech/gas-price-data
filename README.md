@@ -9,8 +9,11 @@ Collects government-set gas prices and publishes them as one small file for the 
 | Prince Edward Island | Self-serve min–max range | Island Regulatory and Appeals Commission | Tuesdays and Fridays |
 | New Brunswick | Self-serve maximum | New Brunswick Energy and Utilities Board | Weekly |
 | Nova Scotia | Self-serve min–max range, 6 zones | Nova Scotia Energy Board | Fridays (sometimes mid-week) |
+| United States | Area averages: 10 cities, 9 states, regions, U.S. | U.S. Energy Information Administration (EIA) | Mondays |
 
-Prices are in cents per litre, self-serve, taxes included.
+Canada: cents per litre, self-serve, taxes included. US: US dollars per gallon, taxes included (`"unit": "gal"`).
+
+US averages need a free EIA key (https://www.eia.gov/opendata/register.php) saved as the repository secret **`EIA_API_KEY`** (Settings → Secrets and variables → Actions). Without it, US prices are skipped and Canada still works.
 
 ## How it runs
 
@@ -34,6 +37,7 @@ To run it now: **Actions → Collect gas prices → Run workflow**.
 | File | What it does |
 |---|---|
 | `collector/sources.py` | One reader per regulator |
+| `collector/us.py` | US averages from the EIA, and which states each area covers |
 | `collector/places.py` | Towns in each price area, so the app can match a location to its zone |
 | `collector/build.py` | Runs the readers, checks values, writes `prices.json` |
 | `tests/` | PyTest tests and saved regulator pages |

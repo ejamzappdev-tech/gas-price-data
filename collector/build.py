@@ -15,6 +15,7 @@ from pathlib import Path
 
 import requests
 
+from . import us
 from .places import towns_for
 from .sources import SOURCES, ParseError
 
@@ -36,8 +37,10 @@ def check_area(area):
     return area
 
 
-def collect(fetch, previous_areas=None, now=None):
-    """fetch(url) -> html. Returns (areas, errors)."""
+def collect(fetch, previous_areas=None, now=None, eia_fetch=None, eia_key=None):
+    """fetch(url) -> html; eia_fetch(params) -> EIA JSON. Returns (areas, errors).
+
+    US averages are read only when an EIA key is set."""
     now = now or datetime.now(timezone.utc)
     previous = {a["id"]: a for a in (previous_areas or [])}
     areas, errors = [], []
@@ -53,6 +56,18 @@ def collect(fetch, previous_areas=None, now=None):
             errors.append({"province": province, "error": f"{type(e).__name__}: {e}"})
             kept = [dict(a, stale=True) for a in previous.values() if a.get("province") == province]
             areas.extend(kept)
+
+    if eia_key and eia_fetch:
+        try:
+            found = us.parse_eia(eia_fetch(us.request_params(eia_key, now.date())))
+            for a in found:
+                a["checkedAt"] = now.isoformat(timespec="seconds")
+                a["stale"] = False
+            areas.extend(found)
+        except Exception as e:
+            # Never print the key: requests puts it in error messages that include the URL.
+            errors.append({"province": "US", "error": f"{type(e).__name__}: {e}".replace(eia_key, "***")})
+            areas.extend(dict(a, stale=True) for a in previous.values() if a.get("province") == "US")
     return areas, errors
 
 
@@ -60,6 +75,12 @@ def http_fetch(url):
     r = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=30)
     r.raise_for_status()
     return r.text
+
+
+def eia_http_fetch(params):
+    r = requests.get(us.API_URL, params=params, headers={"User-Agent": USER_AGENT}, timeout=60)
+    r.raise_for_status()
+    return r.json()
 
 
 def load_previous(url):
@@ -79,15 +100,20 @@ def main(argv=None):
     ap.add_argument("--previous-url", default=os.environ.get("PUBLISHED_URL"))
     args = ap.parse_args(argv)
 
-    areas, errors = collect(http_fetch, load_previous(args.previous_url))
+    eia_key = os.environ.get("EIA_API_KEY", "").strip()
+    if not eia_key:
+        print("  (no EIA_API_KEY set: skipping US averages)")
+    areas, errors = collect(
+        http_fetch, load_previous(args.previous_url), eia_fetch=eia_http_fetch, eia_key=eia_key or None
+    )
     fresh = [a for a in areas if not a["stale"]]
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     doc = {
-        "version": 1,
+        "version": 2,
         "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "units": "cents per litre, self-serve, taxes included",
+        "units": "Canada: cents per litre (CAD), self-serve. US: each area's 'unit' (gal = US$ per gallon). Taxes included.",
         "areas": areas,
         "errors": errors,
     }
