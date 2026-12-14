@@ -110,17 +110,21 @@ def test_site_down_with_no_history_just_skips_it():
 
 
 def test_main_writes_prices_json(tmp_path, monkeypatch):
-    monkeypatch.setattr(build, "http_fetch", lambda url: html(PAGES[url]))
-    assert build.main(["--out", str(tmp_path)]) == 0
+    nrcan_page = (Path(__file__).parent / "fixtures" / "nrcan_toronto.html").read_text(encoding="utf-8")
+    monkeypatch.setattr(build, "http_fetch", lambda url: html(PAGES[url]) if url in PAGES else nrcan_page)
+    monkeypatch.setattr(build.nrcan, "PAUSE", 0)
+    monkeypatch.delenv("EIA_API_KEY", raising=False)
+    assert build.main(["--out", str(tmp_path), "--previous-url", ""]) == 0
     doc = json.loads((tmp_path / "prices.json").read_text())
-    assert doc["version"] == 2 and len(doc["areas"]) == 8 and doc["errors"] == []
-    assert (tmp_path / "prices.json").stat().st_size < 20_000, "small enough for phones"
+    assert doc["version"] == 2 and len(doc["areas"]) == 8 + 69 and doc["errors"] == []
+    assert (tmp_path / "prices.json").stat().st_size < 150_000, "small enough for phones"
 
 
 def test_main_fails_when_nothing_could_be_read(tmp_path, monkeypatch):
     def down(url):
         raise ConnectionError("no network")
     monkeypatch.setattr(build, "http_fetch", down)
+    monkeypatch.setattr(build.nrcan, "PAUSE", 0)
     assert build.main(["--out", str(tmp_path), "--previous-url", ""]) == 1
 
 

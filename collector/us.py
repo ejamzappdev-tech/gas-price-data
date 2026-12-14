@@ -139,6 +139,7 @@ def parse_eia(payload):
             "province": "US",  # groups all US areas for the "keep last good values" rule
             "name": info["name"],
             "kind": "average",
+            "period": "survey",
             "level": info["level"],
             "states": info["states"],
             "unit": "gal",
@@ -146,6 +147,11 @@ def parse_eia(payload):
             "source": SOURCE_NAME,
             "sourceUrl": SOURCE_URL,
             "effective": max(periods),
+            "about": (
+                f"This is the average pump price in {info['name']} from the U.S. government's survey of "
+                "about 1,000 stations, taken every Monday morning and published the same day "
+                "(Tuesday after a holiday)."
+            ),
             "grades": grades,
         }
         if "point" in info:

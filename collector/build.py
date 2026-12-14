@@ -15,7 +15,7 @@ from pathlib import Path
 
 import requests
 
-from . import us
+from . import nrcan, us
 from .places import towns_for
 from .sources import SOURCES, ParseError
 
@@ -37,10 +37,12 @@ def check_area(area):
     return area
 
 
-def collect(fetch, previous_areas=None, now=None, eia_fetch=None, eia_key=None):
-    """fetch(url) -> html; eia_fetch(params) -> EIA JSON. Returns (areas, errors).
+def collect(fetch, previous_areas=None, now=None, eia_fetch=None, eia_key=None, nrcan_fetch=None, pause=None):
+    """fetch(url) -> html; eia_fetch(params) -> EIA JSON; nrcan_fetch(url) -> html.
+    Returns (areas, errors).
 
-    US averages are read only when an EIA key is set."""
+    US averages are read only when an EIA key is set; Canadian city averages
+    only when nrcan_fetch is given."""
     now = now or datetime.now(timezone.utc)
     previous = {a["id"]: a for a in (previous_areas or [])}
     areas, errors = [], []
@@ -68,6 +70,18 @@ def collect(fetch, previous_areas=None, now=None, eia_fetch=None, eia_key=None):
             # Never print the key: requests puts it in error messages that include the URL.
             errors.append({"province": "US", "error": f"{type(e).__name__}: {e}".replace(eia_key, "***")})
             areas.extend(dict(a, stale=True) for a in previous.values() if a.get("province") == "US")
+
+    if nrcan_fetch:
+        found, failed = nrcan.collect_cities(nrcan_fetch, previous, pause=pause)
+        for a in found:
+            if not a["stale"]:
+                a["checkedAt"] = now.isoformat(timespec="seconds")
+        areas.extend(found)
+        if failed:
+            errors.append({
+                "province": "NRCan",
+                "error": f"{len(failed)} of {len(nrcan.CITIES)} cities failed: " + "; ".join(failed[:5]),
+            })
     return areas, errors
 
 
@@ -104,7 +118,11 @@ def main(argv=None):
     if not eia_key:
         print("  (no EIA_API_KEY set: skipping US averages)")
     areas, errors = collect(
-        http_fetch, load_previous(args.previous_url), eia_fetch=eia_http_fetch, eia_key=eia_key or None
+        http_fetch,
+        load_previous(args.previous_url),
+        eia_fetch=eia_http_fetch,
+        eia_key=eia_key or None,
+        nrcan_fetch=http_fetch,
     )
     fresh = [a for a in areas if not a["stale"]]
 
@@ -113,11 +131,11 @@ def main(argv=None):
     doc = {
         "version": 2,
         "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "units": "Canada: cents per litre (CAD), self-serve. US: each area's 'unit' (gal = US$ per gallon). Taxes included.",
+        "units": "Each area's 'unit': cpl = cents per litre (CAD), gal = US$ per gallon. Taxes included.",
         "areas": areas,
         "errors": errors,
     }
-    (out / "prices.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1))
+    (out / "prices.json").write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")))
     (out / "index.html").write_text(
         "<!doctype html><meta charset=utf-8><title>Gas price data</title>"
         "<p>Price data for the Gas Price Finder app: <a href=prices.json>prices.json</a></p>"
